@@ -1,9 +1,10 @@
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import get_db
+from security import hash_password
 import models
 
 app = FastAPI()
@@ -18,6 +19,18 @@ class NoteRead(BaseModel):
     id: int
     title: str
     content: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class UserRead(BaseModel):
+    id: int
+    username: str
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -75,3 +88,21 @@ def delete_note(note_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Note not found")
     db.delete(existing)
     db.commit()
+
+
+@app.post("/register", status_code=201, response_model=UserRead)
+def register(user: UserCreate, db: Session = Depends(get_db)):
+    existing = db.scalar(
+        select(models.User).where(models.User.username == user.username)
+    )
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Username already taken")
+
+    new_user = models.User(
+        username=user.username,
+        hashed_password=hash_password(user.password),
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
