@@ -1,10 +1,16 @@
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import get_db
-from security import hash_password
+from pydantic import BaseModel, ConfigDict, Field
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from security import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
 import models
 
 app = FastAPI()
@@ -33,6 +39,29 @@ class UserRead(BaseModel):
     username: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> models.User:
+    user_id = decode_access_token(token)
+    user = db.get(models.User, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
 
 
 @app.get("/")
@@ -106,3 +135,26 @@ def register(user: UserCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_user)
     return new_user
+
+
+@app.post("/login", response_model=Token)
+def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+):
+    user = db.scalar(
+        select(models.User).where(models.User.username == form_data.username)
+    )
+    if user is None or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = create_access_token(user.id)
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@app.get("/me", response_model=UserRead)
+def read_me(current_user: models.User = Depends(get_current_user)):
+    return current_user
