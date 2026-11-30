@@ -77,8 +77,16 @@ def root():
 
 
 @app.post("/notes", status_code=201, response_model=NoteRead)
-def create_note(note: NoteCreate, db: Session = Depends(get_db)):
-    new_note = models.Note(title=note.title, content=note.content)
+def create_note(
+    note: NoteCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    new_note = models.Note(
+        title=note.title,
+        content=note.content,
+        user_id=current_user.id,
+    )
     db.add(new_note)
     db.commit()
     db.refresh(new_note)
@@ -86,21 +94,45 @@ def create_note(note: NoteCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/notes", response_model=list[NoteRead])
-def list_notes(db: Session = Depends(get_db)):
-    return db.scalars(select(models.Note)).all()
+def list_notes(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    return db.scalars(
+        select(models.Note).where(models.Note.user_id == current_user.id)
+    ).all()
 
 
 @app.get("/notes/{note_id}", response_model=NoteRead)
-def get_note(note_id: int, db: Session = Depends(get_db)):
-    note = db.get(models.Note, note_id)
+def get_note(
+    note_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    note = db.scalar(
+        select(models.Note).where(
+            models.Note.id == note_id,
+            models.Note.user_id == current_user.id,
+        )
+    )
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
     return note
 
 
 @app.put("/notes/{note_id}", response_model=NoteRead)
-def update_note(note_id: int, note: NoteCreate, db: Session = Depends(get_db)):
-    existing = db.get(models.Note, note_id)
+def update_note(
+    note_id: int,
+    note: NoteCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    existing = db.scalar(
+        select(models.Note).where(
+            models.Note.id == note_id,
+            models.Note.user_id == current_user.id,
+        )
+    )
     if existing is None:
         raise HTTPException(status_code=404, detail="Note not found")
     existing.title = note.title
@@ -111,8 +143,17 @@ def update_note(note_id: int, note: NoteCreate, db: Session = Depends(get_db)):
 
 
 @app.delete("/notes/{note_id}", status_code=204)
-def delete_note(note_id: int, db: Session = Depends(get_db)):
-    existing = db.get(models.Note, note_id)
+def delete_note(
+    note_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    existing = db.scalar(
+        select(models.Note).where(
+            models.Note.id == note_id,
+            models.Note.user_id == current_user.id,
+        )
+    )
     if existing is None:
         raise HTTPException(status_code=404, detail="Note not found")
     db.delete(existing)
