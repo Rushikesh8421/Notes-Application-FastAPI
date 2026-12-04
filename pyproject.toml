@@ -3,6 +3,7 @@ name = "notes-application-fastapi"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi[standard]>=0.162.0",
     "psycopg[binary]>=3.3.9",
     "pwdlib[argon2]>=0.4.2",
